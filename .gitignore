@@ -1,0 +1,5 @@
+# Jangan ikutkan kode backend GAS & file uji ke repo publik GitHub Pages
+backend/
+tests/
+.DS_Store
+Thumbs.db
