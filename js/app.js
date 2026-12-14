@@ -31,6 +31,30 @@
   function esc(s) {
     return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   }
+  function badgeStatus(st) {
+    var k = String(st || '').toUpperCase();
+    var cls = k === 'AKTIF' ? 'badge-success' : (k === 'MENUNGGU' ? 'badge-warning' : 'badge-error');
+    return '<span class="badge ' + cls + '">' + esc(st) + '</span>';
+  }
+  // Menyamakan angka badge "Cohorts & Users" dengan jumlah pendaftar yang benar-benar menunggu
+  function syncBadgePending(n) {
+    var b = Sesi.boot;
+    if (b) { b.pendingUsersCount = n; Sesi.terapkanBoot(b); }
+    var el = document.getElementById('nav-pending');
+    if (el) {
+      if (n > 0) el.textContent = n;
+      else if (el.parentNode) el.parentNode.removeChild(el);
+    } else if (n > 0) {
+      var nav = document.querySelector('.nav-item[data-nav="students"]');
+      if (nav) {
+        var sp = document.createElement('span');
+        sp.className = 'nav-badge';
+        sp.id = 'nav-pending';
+        sp.textContent = n;
+        nav.appendChild(sp);
+      }
+    }
+  }
   function katLabel(k) {
     var m = { GOI_KANJI: 'Goi / Kanji', BUNPOU: 'Bunpou', DOKKAI: 'Dokkai', CHOUKAI: 'Choukai' };
     return m[k] || k;
@@ -200,7 +224,9 @@
       if (this.drawnFor !== me.user_id || !document.getElementById('isi')) {
         this.drawnFor = me.user_id;
         var navHtml = b.menu.map(function (m) {
-          var badge = m.badgeKey === 'tryout' && b.paketCount ? '<span class="nav-badge">' + b.paketCount + '</span>' : '';
+          var badge = '';
+          if (m.badgeKey === 'tryout' && b.paketCount) badge = '<span class="nav-badge">' + b.paketCount + '</span>';
+          else if (m.id === 'students' && b.pendingUsersCount) badge = '<span class="nav-badge" id="nav-pending">' + b.pendingUsersCount + '</span>';
           return '<a class="nav-item" data-nav="' + m.id + '" href="#/' + m.id + '">' + IKON(m.icon) + '<span>' + esc(m.label) + '</span>' + badge + '</a>';
         }).join('');
 
@@ -315,6 +341,7 @@
           '</form>' +
           demoHtml +
           '<div style="text-align:center;margin-top:14px;font-size:12px">' +
+            (isDarurat ? '' : '<div style="margin-bottom:8px;color:#5B6980">Belum punya akun? <a href="#" id="go-signup" style="color:#7C5CFC;font-weight:600;text-decoration:none">Daftar</a></div>') +
             '<a href="#" id="toggle-darurat" style="color:#5B6980;text-decoration:none">' + (isDarurat ? '← Kembali ke Login Normal' : 'Akses Darurat Admin') + '</a>' +
           '</div>' +
         '</div>' +
@@ -326,6 +353,12 @@
         document.getElementById('f-pin').value = 'demo1234';
         document.getElementById('login-form').dispatchEvent(new Event('submit', { cancelable: true }));
       });
+    });
+
+    var goSignup = document.getElementById('go-signup');
+    if (goSignup) goSignup.addEventListener('click', function (e) {
+      e.preventDefault();
+      renderSignup();
     });
 
     document.getElementById('toggle-darurat').addEventListener('click', function (e) {
@@ -360,6 +393,87 @@
         errEl.style.display = 'block';
       });
     });
+  }
+
+  // --------------------------------------------------------------------------
+  // W-01b: PENDAFTARAN AKUN (AKTIF SETELAH DISETUJUI ADMIN / SUPER USER)
+  // --------------------------------------------------------------------------
+  function renderSignup() {
+    Shell.drawnFor = '';
+    document.getElementById('app').innerHTML =
+      '<div class="auth-wrap">' +
+        '<div class="auth-card">' +
+          '<div class="auth-logo jp">合</div>' +
+          '<h1 class="auth-title">Daftar Akun</h1>' +
+          '<p class="auth-sub">Akun baru aktif setelah disetujui Admin atau Super User</p>' +
+          '<form id="signup-form" autocomplete="off">' +
+            '<div class="field"><label>Nama Lengkap</label><input class="input" id="su-nama" required maxlength="60" placeholder="contoh: Budi Santoso" autocomplete="name"></div>' +
+            '<div class="field"><label>Username / Email</label><input class="input" id="su-user" required maxlength="40" placeholder="contoh: budi01 atau budi@email.com" autocapitalize="none" autocomplete="username"></div>' +
+            '<div class="field"><label>Password / PIN (min. 6 karakter)</label><input class="input" id="su-pass" type="password" required minlength="6" maxlength="100" placeholder="Buat password" autocomplete="new-password"></div>' +
+            '<div class="field"><label>Ulangi Password / PIN</label><input class="input" id="su-pass2" type="password" required minlength="6" maxlength="100" placeholder="Ketik ulang password" autocomplete="new-password"></div>' +
+            '<div class="form-grid-2">' +
+              '<div class="field"><label>Target Level</label><select class="select" id="su-lvl"><option value="N4">N4</option><option value="N3">N3</option></select></div>' +
+              '<div class="field"><label>Kode Angkatan (opsional)</label><input class="input" id="su-ang" maxlength="20" placeholder="contoh: ANG-12" autocapitalize="characters"></div>' +
+            '</div>' +
+            // Honeypot anti-bot: disembunyikan dari manusia dan pembaca layar, tidak boleh diisi
+            '<div aria-hidden="true" style="position:absolute;left:-9999px;top:auto;width:1px;height:1px;overflow:hidden"><label>Website</label><input id="su-web" tabindex="-1" autocomplete="off"></div>' +
+            '<div id="su-err" style="color:#D83D3D;font-size:12.5px;margin-bottom:10px;display:none"></div>' +
+            '<button class="btn btn-primary btn-full" type="submit" id="btn-signup">Kirim Pendaftaran</button>' +
+          '</form>' +
+          '<div style="text-align:center;margin-top:14px;font-size:12px">' +
+            '<a href="#" id="back-login" style="color:#5B6980;text-decoration:none">← Kembali ke Login</a>' +
+          '</div>' +
+        '</div>' +
+      '</div>';
+
+    document.getElementById('back-login').addEventListener('click', function (e) {
+      e.preventDefault();
+      renderLogin();
+    });
+
+    document.getElementById('signup-form').addEventListener('submit', function (e) {
+      e.preventDefault();
+      var errEl = document.getElementById('su-err');
+      var btn = document.getElementById('btn-signup');
+      var pass = document.getElementById('su-pass').value;
+      var tampilGalat = function (msg) { errEl.textContent = msg; errEl.style.display = 'block'; };
+      errEl.style.display = 'none';
+
+      if (pass !== document.getElementById('su-pass2').value) { tampilGalat('Password dan pengulangannya tidak sama.'); return; }
+      if (pass.length < 6) { tampilGalat('Password minimal 6 karakter.'); return; }
+
+      var nama = document.getElementById('su-nama').value.trim();
+      btn.disabled = true;
+      btn.textContent = 'Mengirim...';
+      T('auth.signup', {
+        nama_lengkap: nama,
+        username_email: document.getElementById('su-user').value.trim(),
+        password: pass,
+        target_level: document.getElementById('su-lvl').value,
+        kode_angkatan: document.getElementById('su-ang').value.trim(),
+        website: document.getElementById('su-web').value
+      }).then(function () {
+        renderSignupTerkirim(nama);
+      }).catch(function (err) {
+        btn.disabled = false;
+        btn.textContent = 'Kirim Pendaftaran';
+        tampilGalat(err.message);
+      });
+    });
+  }
+
+  function renderSignupTerkirim(nama) {
+    document.getElementById('app').innerHTML =
+      '<div class="auth-wrap">' +
+        '<div class="auth-card" style="text-align:center">' +
+          '<div class="auth-logo jp">✓</div>' +
+          '<h1 class="auth-title">Pendaftaran Terkirim</h1>' +
+          '<p class="auth-sub" style="margin-bottom:14px">Terima kasih, <strong>' + esc(nama) + '</strong>.</p>' +
+          '<p style="color:#5B6980;font-size:13.5px;line-height:1.6;margin:0 0 20px">Akun Anda sedang menunggu persetujuan Admin atau Super User. Anda baru bisa masuk setelah akun disetujui. Silakan hubungi Admin LPK bila perlu.</p>' +
+          '<button class="btn btn-primary btn-full" id="signup-done">Kembali ke Login</button>' +
+        '</div>' +
+      '</div>';
+    document.getElementById('signup-done').addEventListener('click', function () { renderLogin(); });
   }
 
   // --------------------------------------------------------------------------
@@ -1060,7 +1174,22 @@
     render: function (ctx) {
       return Q('admin.users.list', {}).then(function (users) {
         if (ctx.basi()) return;
-        ctx.el.innerHTML =
+        var pend = users.filter(function (x) { return String(x.status_aktif).toUpperCase() === 'MENUNGGU'; });
+        var isSuper = !!(Sesi.boot && Sesi.boot.me && Sesi.boot.me.role === 'SUPER_USER');
+        var pendHtml = pend.length
+          ? '<div class="clay-card" style="margin-bottom:16px">' +
+              '<div style="display:flex;align-items:center;gap:10px;margin-bottom:6px"><h3 style="margin:0">Menunggu Persetujuan</h3><span class="badge badge-warning">' + pend.length + '</span></div>' +
+              '<p style="margin:0 0 12px;color:#5B6980;font-size:13px">Pendaftar baru belum bisa masuk sampai disetujui Admin atau Super User.</p>' +
+              '<div class="table-wrap"><table><thead><tr><th>Nama Lengkap</th><th>Username</th><th>Angkatan (usulan)</th><th>Target</th><th>Aksi</th></tr></thead><tbody>' +
+              pend.map(function (u) {
+                return '<tr><td><strong>' + esc(u.nama_lengkap) + '</strong><div style="font-size:11px;color:#5B6980">' + esc(u.user_id) + '</div></td><td>' + esc(u.username_email) + '</td><td>' + esc(u.kode_angkatan) + '</td><td>' + esc(u.target_level) + '</td>' +
+                  '<td style="white-space:nowrap"><button class="btn btn-primary btn-sm" data-appr="' + esc(u.user_id) + '">Setujui</button> <button class="btn btn-secondary btn-sm" data-rej="' + esc(u.user_id) + '">Tolak</button></td></tr>';
+              }).join('') +
+              '</tbody></table></div>' +
+            '</div>'
+          : '';
+        syncBadgePending(pend.length);
+        ctx.el.innerHTML = pendHtml +
           '<div class="clay-card">' +
             '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px">' +
               '<h3 style="margin:0">Daftar Pengguna & Peserta LPK</h3>' +
@@ -1068,10 +1197,86 @@
             '</div>' +
             '<div class="table-wrap"><table><thead><tr><th>ID</th><th>Nama Lengkap</th><th>Username</th><th>Peran</th><th>Angkatan</th><th>Target</th><th>Status</th></tr></thead><tbody>' +
             users.map(function (u) {
-              return '<tr><td>' + esc(u.user_id) + '</td><td><strong>' + esc(u.nama_lengkap) + '</strong></td><td>' + esc(u.username_email) + '</td><td><span class="badge badge-info">' + esc(u.role) + '</span></td><td>' + esc(u.kode_angkatan) + '</td><td>' + esc(u.target_level) + '</td><td><span class="badge ' + (u.status_aktif === 'AKTIF' ? 'badge-success' : 'badge-error') + '">' + esc(u.status_aktif) + '</span></td></tr>';
+              return '<tr><td>' + esc(u.user_id) + '</td><td><strong>' + esc(u.nama_lengkap) + '</strong></td><td>' + esc(u.username_email) + '</td><td><span class="badge badge-info">' + esc(u.role) + '</span></td><td>' + esc(u.kode_angkatan) + '</td><td>' + esc(u.target_level) + '</td><td>' + badgeStatus(u.status_aktif) + '</td></tr>';
             }).join('') +
             '</tbody></table></div>' +
           '</div>';
+
+        var cariPend = function (id) { return pend.filter(function (x) { return x.user_id === id; })[0]; };
+
+        ctx.el.querySelectorAll('[data-appr]').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            var u = cariPend(btn.getAttribute('data-appr'));
+            if (!u) return;
+            var roleField = isSuper
+              ? '<div class="field"><label>Peran</label><select class="select" id="ap-role">' +
+                  ['SISWA', 'SENSEI', 'ADMIN', 'SUPER_USER'].map(function (r) { return '<option value="' + r + '"' + (r === 'SISWA' ? ' selected' : '') + '>' + r + '</option>'; }).join('') +
+                '</select></div>'
+              : '';
+            openModal(
+              '<h3 style="margin-top:0">Setujui Pendaftaran</h3>' +
+              '<p style="color:#5B6980;font-size:13px;margin-top:0"><strong>' + esc(u.nama_lengkap) + '</strong> (' + esc(u.username_email) + ')</p>' +
+              '<form id="ap-form">' +
+                '<div class="form-grid-2">' +
+                  '<div class="field"><label>Kode Angkatan</label><input class="input" id="ap-ang" maxlength="20" value="' + esc(u.kode_angkatan === '-' ? '' : u.kode_angkatan) + '" placeholder="contoh: ANG-12"></div>' +
+                  '<div class="field"><label>Target Level</label><select class="select" id="ap-lvl"><option value="N4"' + (u.target_level === 'N4' ? ' selected' : '') + '>N4</option><option value="N3"' + (u.target_level === 'N3' ? ' selected' : '') + '>N3</option></select></div>' +
+                '</div>' +
+                roleField +
+                '<div style="display:flex;gap:10px;justify-content:flex-end"><button type="button" class="btn btn-secondary" id="ap-batal">Batal</button><button type="submit" class="btn btn-primary" id="ap-ok">Setujui & Aktifkan</button></div>' +
+              '</form>'
+            );
+            document.getElementById('ap-batal').addEventListener('click', closeModal);
+            document.getElementById('ap-form').addEventListener('submit', function (e) {
+              e.preventDefault();
+              var ok = document.getElementById('ap-ok');
+              ok.disabled = true;
+              var payload = {
+                user_id: u.user_id,
+                approve: true,
+                kode_angkatan: document.getElementById('ap-ang').value.trim(),
+                target_level: document.getElementById('ap-lvl').value
+              };
+              if (isSuper) payload.role = document.getElementById('ap-role').value;
+              T('admin.users.approve', payload, { sesudah: [['admin.users.list', {}]] }).then(function () {
+                closeModal();
+                Toast('Akun ' + u.nama_lengkap + ' disetujui.', 'success');
+                Router.muatUlang();
+              }).catch(function (err) {
+                ok.disabled = false;
+                Toast(err.message, 'error');
+              });
+            });
+          });
+        });
+
+        ctx.el.querySelectorAll('[data-rej]').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            var u = cariPend(btn.getAttribute('data-rej'));
+            if (!u) return;
+            openModal(
+              '<h3 style="margin-top:0">Tolak Pendaftaran</h3>' +
+              '<p style="color:#5B6980;font-size:13px;margin-top:0">Tolak pendaftaran <strong>' + esc(u.nama_lengkap) + '</strong> (' + esc(u.username_email) + ')? Akun tidak akan bisa masuk.</p>' +
+              '<form id="rj-form">' +
+                '<div class="field"><label>Alasan (opsional)</label><input class="input" id="rj-alasan" maxlength="200" placeholder="contoh: bukan peserta LPK"></div>' +
+                '<div style="display:flex;gap:10px;justify-content:flex-end"><button type="button" class="btn btn-secondary" id="rj-batal">Batal</button><button type="submit" class="btn btn-primary" id="rj-ok">Tolak Pendaftaran</button></div>' +
+              '</form>'
+            );
+            document.getElementById('rj-batal').addEventListener('click', closeModal);
+            document.getElementById('rj-form').addEventListener('submit', function (e) {
+              e.preventDefault();
+              var ok = document.getElementById('rj-ok');
+              ok.disabled = true;
+              T('admin.users.approve', { user_id: u.user_id, approve: false, alasan: document.getElementById('rj-alasan').value.trim() }, { sesudah: [['admin.users.list', {}]] }).then(function () {
+                closeModal();
+                Toast('Pendaftaran ' + u.nama_lengkap + ' ditolak.', 'info');
+                Router.muatUlang();
+              }).catch(function (err) {
+                ok.disabled = false;
+                Toast(err.message, 'error');
+              });
+            });
+          });
+        });
 
         document.getElementById('btn-add-usr').addEventListener('click', function () {
           openModal(

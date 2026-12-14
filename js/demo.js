@@ -87,6 +87,10 @@ window.DEMO_API = (function () {
       var uname = String(p.username || '').trim().toLowerCase();
       var found = db.users.filter(function (x) { return x.username_email.toLowerCase() === uname; })[0];
       if (!found) return { ok: false, error: { code: 'VALIDATION', message: 'Username demo tidak ditemukan (gunakan: siswa1, sensei, admin, atau super).' } };
+      var stDemo = String(found.status_aktif || 'AKTIF').toUpperCase();
+      if (stDemo === 'MENUNGGU') return { ok: false, error: { code: 'VALIDATION', message: 'Akun Anda masih menunggu persetujuan Admin atau Super User.' } };
+      if (stDemo === 'DITOLAK') return { ok: false, error: { code: 'VALIDATION', message: 'Pendaftaran akun Anda ditolak. Silakan hubungi Admin LPK.' } };
+      if (stDemo !== 'AKTIF') return { ok: false, error: { code: 'VALIDATION', message: 'Akun Anda sedang nonaktif.' } };
       return { ok: true, data: { token: 'DEMO_' + found.user_id, me: found } };
     }
     if (action === 'auth.boot') {
@@ -107,7 +111,9 @@ window.DEMO_API = (function () {
         menu.push({ id: 'students', label: 'Cohorts & Users', icon: 'users' });
       }
       if (u.role === 'SUPER_USER') menu.push({ id: 'super', label: 'Super Control', icon: 'shield' });
-      return { ok: true, data: { me: u, menu: menu, angkatan: db.angkatan, paketCount: db.paket.length } };
+      var pendDemo = ['SUPER_USER', 'ADMIN'].indexOf(u.role) > -1
+        ? db.users.filter(function (x) { return x.status_aktif === 'MENUNGGU'; }).length : 0;
+      return { ok: true, data: { me: u, menu: menu, angkatan: db.angkatan, paketCount: db.paket.length, pendingUsersCount: pendDemo } };
     }
     if (action === 'dash.student') {
       var riw = db.riwayat.filter(function (r) { return r.user_id === u.user_id; });
@@ -136,7 +142,7 @@ window.DEMO_API = (function () {
       };
     }
     if (action === 'dash.sensei') {
-      var siswa = db.users.filter(function (x) { return x.role === 'SISWA'; });
+      var siswa = db.users.filter(function (x) { return x.role === 'SISWA' && x.status_aktif === 'AKTIF'; });
       if (p.angkatan && p.angkatan !== 'ALL') siswa = siswa.filter(function (x) { return x.kode_angkatan === p.angkatan; });
       var need = siswa.map(function (s) {
         var r = db.riwayat.filter(function (x) { return x.user_id === s.user_id; }).pop();
@@ -248,6 +254,45 @@ window.DEMO_API = (function () {
       saveDb(db);
       return { ok: true, data: uo, message: 'Data pengguna tersimpan.' };
     }
+    if (action === 'auth.signup') {
+      if (String(p.website || '').trim() !== '') return { ok: false, error: { code: 'VALIDATION', message: 'Pendaftaran tidak dapat diproses.' } };
+      var sNama = String(p.nama_lengkap || '').trim().replace(/\s+/g, ' ');
+      var sUser = String(p.username_email || '').trim().toLowerCase();
+      var sPass = String(p.password || '');
+      var sErr = function (m) { return { ok: false, error: { code: 'VALIDATION', message: m } }; };
+      if (!sNama || !sUser || !sPass) return sErr('Nama lengkap, username, dan password wajib diisi.');
+      if (sNama.length < 3 || sNama.length > 60) return sErr('Nama lengkap harus 3–60 karakter.');
+      if (!/^[a-z0-9._@+-]{3,40}$/.test(sUser)) return sErr('Username 3–40 karakter: huruf kecil, angka, titik, garis bawah, atau alamat email.');
+      if (sUser === 'darurat') return sErr('Username ini tidak dapat digunakan. Pilih yang lain.');
+      if (sPass.length < 6) return sErr('Password minimal 6 karakter.');
+      if (db.users.some(function (x) { return String(x.username_email).toLowerCase() === sUser; })) return sErr('Username / Email sudah terdaftar. Gunakan yang lain.');
+      var sAng = String(p.kode_angkatan || '').trim().toUpperCase();
+      if (!/^[A-Z0-9-]{1,20}$/.test(sAng)) sAng = '-';
+      var sNew = { user_id: 'USR-' + String(Date.now()).slice(-6), nama_lengkap: sNama, username_email: sUser, role: 'SISWA', kode_angkatan: sAng, target_level: p.target_level === 'N3' ? 'N3' : 'N4', status_aktif: 'MENUNGGU', terakhir_login: '' };
+      db.users.push(sNew);
+      db.logs.push({ log_id: 'LOG-' + Date.now(), timestamp: new Date().toISOString(), actor_id: sNew.user_id, role: 'GUEST', aksi: 'SIGNUP_PENDING', detail: sUser + ' mendaftar (menunggu persetujuan)' });
+      saveDb(db);
+      return { ok: true, data: { user_id: sNew.user_id, status_aktif: 'MENUNGGU' }, message: 'Pendaftaran berhasil! Tunggu persetujuan Admin atau Super User sebelum masuk.' };
+    }
+    if (action === 'admin.users.approve') {
+      if (!u || ['SUPER_USER', 'ADMIN'].indexOf(u.role) === -1) return { ok: false, error: { code: 'FORBIDDEN', message: 'Akses ditolak untuk peran ' + (u ? u.role : '-') + '.' } };
+      var au = db.users.filter(function (x) { return x.user_id === p.user_id; })[0];
+      if (!au) return { ok: false, error: { code: 'VALIDATION', message: 'Pengguna tidak ditemukan.' } };
+      if (au.status_aktif !== 'MENUNGGU' && au.status_aktif !== 'DITOLAK') return { ok: false, error: { code: 'VALIDATION', message: 'Akun ini sudah diproses sebelumnya (status: ' + au.status_aktif + ').' } };
+      var aOk = p.approve !== false;
+      if (aOk) {
+        if (p.role && p.role !== au.role) {
+          if (u.role !== 'SUPER_USER') return { ok: false, error: { code: 'FORBIDDEN', message: 'Hanya Super User yang dapat menetapkan peran selain SISWA.' } };
+          au.role = p.role;
+        }
+        if (p.kode_angkatan) au.kode_angkatan = String(p.kode_angkatan).toUpperCase();
+        if (p.target_level === 'N3' || p.target_level === 'N4') au.target_level = p.target_level;
+      }
+      au.status_aktif = aOk ? 'AKTIF' : 'DITOLAK';
+      db.logs.push({ log_id: 'LOG-' + Date.now(), timestamp: new Date().toISOString(), actor_id: u.user_id, role: u.role, aksi: aOk ? 'APPROVE_USER' : 'REJECT_USER', detail: au.user_id + ' (' + au.username_email + ')' });
+      saveDb(db);
+      return { ok: true, data: au, message: aOk ? 'Akun berhasil disetujui dan diaktifkan.' : 'Pendaftaran akun ditolak.' };
+    }
     if (action === 'admin.cohorts.save') {
       var ci = db.angkatan.findIndex(function (x) { return x.kode_angkatan === p.kode_angkatan; });
       if (ci > -1) db.angkatan[ci] = p; else db.angkatan.push(p);
@@ -292,7 +337,7 @@ window.DEMO_API = (function () {
           resolve({
             ok: true,
             data: calls.map(function (c) { return execOne(c.action, c.payload, req.token); }),
-            ms: 72, v: '2.0.0-demo', cached: true
+            ms: 72, v: '2.1.0-demo', cached: true
           });
           return;
         }
@@ -305,7 +350,7 @@ window.DEMO_API = (function () {
           res.sesudah = sesudah.map(function (c) { return execOne(c[0], c[1], tok); });
         }
         res.ms = Math.max(45, Date.now() - t0);
-        res.v = '2.0.0-demo';
+        res.v = '2.1.0-demo';
         resolve(res);
       }, 65);
     });

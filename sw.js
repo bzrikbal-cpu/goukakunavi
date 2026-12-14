@@ -1,16 +1,16 @@
 // Service Worker: cache aset statis saja. API GAS tidak pernah di-cache oleh SW.
-var CACHE_NAME = 'goukakunavi-v2.0.0';
+var CACHE_NAME = 'goukakunavi-v2.1.0';
 var ASSETS = [
   './',
   './index.html',
-  './css/style.css?v=2.0.0',
-  './js/config.js?v=2.0.0',
-  './js/ikon.js?v=2.0.0',
-  './js/demo.js?v=2.0.0',
-  './js/api.js?v=2.0.0',
-  './js/charts.js?v=2.0.0',
-  './js/export.js?v=2.0.0',
-  './js/app.js?v=2.0.0'
+  './css/style.css?v=2.1.0',
+  './js/config.js?v=2.1.0',
+  './js/ikon.js?v=2.1.0',
+  './js/demo.js?v=2.1.0',
+  './js/api.js?v=2.1.0',
+  './js/charts.js?v=2.1.0',
+  './js/export.js?v=2.1.0',
+  './js/app.js?v=2.1.0'
 ];
 
 self.addEventListener('install', function (e) {
