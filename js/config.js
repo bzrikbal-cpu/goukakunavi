@@ -4,7 +4,7 @@
 var _isDemoQuery = new URLSearchParams(window.location.search).get('demo') === '1';
 
 window.CONFIG = {
-  GAS_API_URL: 'https://script.google.com/macros/s/GANTI_DENGAN_ID_DEPLOYMENT/exec',
+  GAS_API_URL: 'https://script.google.com/macros/s/AKfycbxT8r8m2ZH5sBwZcEnVVQCWymPECew6MP27_0lGfgp_PowCjLv8ty4qMQX0wi_vxe8M/exec',
   USE_MOCK: _isDemoQuery,
   APP_VERSION: '2.0.0'
 };
